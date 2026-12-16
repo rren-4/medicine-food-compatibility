@@ -310,7 +310,10 @@ footer b{ color:var(--brand-d); font-family:var(--font-d); font-size:var(--fs-2)
 /* ---- モーダル・トースト ---- */
 .modal-overlay{ position:fixed; inset:0; background:rgba(15,23,42,.5); display:none; align-items:center; justify-content:center; z-index:300; padding:var(--s4); }
 .modal-overlay.show{ display:flex; }
-.modal-box{ background:#fff; border-radius:var(--r3); padding:var(--s5) var(--s4) var(--s4); max-width:420px; width:100%; max-height:calc(100vh - 32px); overflow:auto; }
+.modal-box{ background:#fff; border-radius:var(--r3); padding:var(--s5) var(--s4) var(--s4); max-width:420px; width:100%; max-height:calc(100dvh - 32px); overflow:auto; }
+/* 詳細画面から保存するモーダル：飲食品チップが多い薬でも画面いっぱいにならないよう、チップ部分だけスクロールさせる */
+#dFoodChips{ max-height:32dvh; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:2px; }
+#dFoodChips .qchip{ max-width:100%; white-space:normal; text-align:left; line-height:1.4; padding-top:var(--s2); padding-bottom:var(--s2); }
 .modal-box:focus{ outline:none; }
 .modal-box h2{ font-size:var(--fs-5); font-weight:800; margin-bottom:var(--s2); line-height:1.4; }
 .modal-box .m-text{ color:var(--ink-2); margin-bottom:var(--s4); line-height:1.7; }
@@ -458,6 +461,7 @@ footer b{ color:var(--brand-d); font-family:var(--font-d); font-size:var(--fs-2)
     <h1 class="drug-name" id="dtName">-</h1>
     <dl class="meta" id="dtMeta"></dl>
   </article>
+  <p class="trust" style="margin-top:var(--s3);"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-info"/></svg><span>添付文書・インタビューフォームなどの資料に基づく参考情報です。実際の服薬については、必ず医師・薬剤師の指示を優先してください。</span></p>
   <div id="dtBody"></div>
   <div class="actions">
     <button type="button" class="btn btn-secondary btn-block" onclick="goCheckFromDetail()">この薬と飲食品を個別に調べる</button>
@@ -472,6 +476,7 @@ footer b{ color:var(--brand-d); font-family:var(--font-d); font-size:var(--fs-2)
 <section class="page" id="note" tabindex="-1" aria-labelledby="noteTitle">
   <h1 class="page-title" id="noteTitle">お薬ノート</h1>
   <p class="page-lead">お子様の服薬の経過を記録しましょう。</p>
+  <p class="trust" style="margin-top:var(--s3);"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-info"/></svg><span>記録はこの端末のブラウザの中だけに保存され、外部に送信されません。ブラウザのデータを消したり、別の端末・ブラウザで開いたりすると、記録は表示されません。</span></p>
   <div class="datenav">
     <button type="button" class="iconbtn" onclick="shiftDate(-1)" aria-label="前の日"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-back"/></svg></button>
     <div class="datenav-label" id="noteDate" aria-live="polite">今日</div>
@@ -5493,7 +5498,8 @@ function showModal(html, labelId) {
   if (labelId) box.setAttribute('aria-labelledby', labelId); else box.removeAttribute('aria-labelledby');
   overlay.classList.add('show');
   const first = box.querySelector('input, button');
-  if (first) first.focus(); else box.focus();
+  /* スマホでは入力欄に自動フォーカスするとキーボードが開いてモーダルが画面いっぱいに見えるため、開いた直後はフォーカスを箱自体に留める */
+  if (first && !(window.matchMedia && window.matchMedia('(pointer:coarse)').matches)) first.focus(); else box.focus();
 }
 function closeModal() {
   document.getElementById('modalOverlay').classList.remove('show');
@@ -6106,7 +6112,7 @@ function runCheck() {
         meaning = '条件によっては注意が必要な組み合わせです。内容を確認してから使用してください。';
       } else {
         title = '使用可能';
-        meaning = '資料に基づき、この組み合わせで問題となる記載は確認されていません。';
+        meaning = '資料の試験や記載に基づき、特定の条件で使用可能と確認されている組み合わせです。対象の製品・条件を確認してください。';
       }
       const isTest = r => /配合|適合性|混合/.test(r.y || '');
       if (type === 'good' && isTest(top)) {
