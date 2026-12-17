@@ -378,6 +378,7 @@ footer b{ color:var(--brand-d); font-family:var(--font-d); font-size:var(--fs-2)
     </div>
     <p class="field-msg" id="searchMsg" role="status"></p>
     <div class="searchstatus sr-only" id="searchStatus" aria-live="polite"></div>
+    <p class="field-msg" style="color:var(--ink-2);">現在<span id="drugCount">98</span>件のお薬を登録しています。薬袋の名前の一部だけでも、ひらがなでも検索できます。</p>
     <ol class="steps" aria-label="使い方">
       <li><span class="step-n" aria-hidden="true">1</span>お薬の名前を入力</li>
       <li><span class="step-n" aria-hidden="true">2</span>候補からお薬を選ぶ</li>
@@ -5475,13 +5476,17 @@ document.querySelectorAll('.bottomnav button').forEach(btn => {
 
 /* 一時的なお知らせ（保存しました、など） */
 let toastTimer = null;
-function toast(msg) {
+function toast(msg, ms) {
   const t = document.getElementById('toast');
   if (!t) return;
   t.textContent = msg;
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+  toastTimer = setTimeout(() => { t.hidden = true; }, ms || 2600);
+}
+/* 保存できなかったことを、成功したように見せないための共通メッセージ */
+function saveFailedToast() {
+  toast('保存できませんでした。このブラウザでは記録を保存できない可能性があります', 6000);
 }
 
 function setFieldMsg(id, msg) {
@@ -5547,12 +5552,12 @@ function doSearch() {
   setFieldMsg('searchMsg', '');
   if (!q) { setFieldMsg('searchMsg', 'お薬の名前を入力してください。'); inp.focus(); return; }
   const ql = q.toLowerCase();
-  const matches = ALL_DRUGS.filter(d => d.n.toLowerCase().includes(ql) || d.k.toLowerCase().includes(ql));
+  const matches = ALL_DRUGS.filter(d => drugMatches(d, q));
   const exact = matches.find(d => d.n === q);
   if (exact || matches.length === 1) {
     showDetail((exact || matches[0]).c);
   } else if (matches.length === 0) {
-    setFieldMsg('searchMsg', '該当するお薬が見つかりませんでした。別のキーワード（成分名など）でお試しください。');
+    setFieldMsg('searchMsg', '該当するお薬が見つかりませんでした。薬袋の名前の一部だけ、またはひらがなでお試しください。登録されていないお薬については、医師・薬剤師にご確認ください。');
   } else {
     /* 複数の候補があるときは、先頭を黙って選ばず、候補から選んでもらう */
     inp.dispatchEvent(new Event('input'));
@@ -5563,6 +5568,27 @@ function doSearch() {
 
 /* 文字の正規化（全角/半角・大文字小文字・空白の違いを吸収）と、HTML埋め込み用のエスケープ */
 function norm(s) { return String(s == null ? '' : s).normalize('NFKC').toLowerCase().replace(/\s+/g, ''); }
+
+/* 薬名検索のゆらぎ吸収：全角/半角・空白・カタカナ/ひらがな・小さいかな・長音の違いを揃える */
+function searchNorm(s) {
+  const small = { 'ぁ':'あ','ぃ':'い','ぅ':'う','ぇ':'え','ぉ':'お','ゃ':'や','ゅ':'ゆ','ょ':'よ','ゎ':'わ' };
+  return norm(s)
+    .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/[ぁぃぅぇぉゃゅょゎ]/g, c => small[c])
+    .replace(/っ/g, '')
+    .replace(/ー/g, '')
+    .replace(/[・\-_()（）「」\[\]]/g, '');
+}
+/* そのまま含まれなくても、「クラリスDS」「カルボシステイン 5%」のように
+   名前の部分と剤形・数字の部分に分けて、全部当てはまれば候補にする */
+function drugMatches(d, q) {
+  const hay = searchNorm(d.n + ' ' + d.k);
+  const nq = searchNorm(q);
+  if (!nq) return false;
+  if (hay.includes(nq)) return true;
+  const tokens = nq.match(/[a-z0-9.%]+|[^a-z0-9.%]+/g) || [];
+  return tokens.length > 1 && tokens.every(t => hay.includes(t));
+}
 function esc(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
@@ -5858,12 +5884,12 @@ function setupSuggest(inputId, boxId, statusId, onPick) {
       if (st) st.textContent = '';
       return;
     }
-    const all = ALL_DRUGS.filter(d => d.n.toLowerCase().includes(val) || d.k.toLowerCase().includes(val));
+    const all = ALL_DRUGS.filter(d => drugMatches(d, inp.value.trim()));
     box.innerHTML = '';
     if (all.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'sugg-empty';
-      empty.textContent = '該当するお薬が見つかりません。別のキーワード（成分名など）でお試しください。';
+      empty.textContent = '該当するお薬が見つかりません。薬袋の名前の一部だけ、またはひらがなでお試しください。登録されていないお薬については、医師・薬剤師にご確認ください。';
       box.appendChild(empty);
       setOpen(true);
       if (st) st.textContent = '該当する候補はありません';
@@ -5962,6 +5988,7 @@ function clearHomeSearch() {
 }
 document.getElementById('homeSearch').addEventListener('input', syncHomeSearchClear);
 syncHomeSearchClear();
+document.getElementById('drugCount').textContent = ALL_DRUGS.length;
 /* 詳細から戻った直後の「最初のタップだけ」、カーソルを末尾に戻す。
    スマホではキーボードを出すために検索欄をタップすると、その位置にカーソルがずれてしまうため。
    この処理は1回だけで、2回目以降のタップではカーソルを自由に動かせる。 */
@@ -6061,7 +6088,7 @@ function runCheck() {
   }
 
   const dl = drug.toLowerCase();
-  const cands = ALL_DRUGS.filter(d => d.n.toLowerCase().includes(dl) || d.k.toLowerCase().includes(dl));
+  const cands = ALL_DRUGS.filter(d => drugMatches(d, drug));
   const found = cands.find(d => d.n === drug) || (cands.length === 1 ? cands[0] : null);
   if (!found && cands.length > 1) {
     document.getElementById('ckDrug').dispatchEvent(new Event('input'));   /* 候補を開く（入力イベントでメッセージが消えるため、先に実行する） */
@@ -6168,7 +6195,11 @@ function getStorage(key) {
   try { return JSON.parse(localStorage.getItem(key)) || []; } catch(e) { return []; }
 }
 function setStorage(key, val) {
-  try { localStorage.setItem(key, JSON.stringify(val)); } catch(e) {}
+  try {
+    const text = JSON.stringify(val);
+    localStorage.setItem(key, text);
+    return localStorage.getItem(key) === text;   /* 実際に保存できたか読み戻して確認する */
+  } catch(e) { return false; }
 }
 
 /* 端末のローカル日付（日本ならJST）で YYYY-MM-DD をつくる。toISOString はUTC基準のため使わない */
@@ -6237,7 +6268,7 @@ function addNote() {
   const key = getDateKey(currentDateOffset);
   const notes = getStorage('notes_' + key);
   notes.push({ drug, food, memo, time: nowTimeLabel() });
-  setStorage('notes_' + key, notes);
+  if (!setStorage('notes_' + key, notes)) { saveFailedToast(); return; }
 
   document.getElementById('nDrug').value = '';
   document.getElementById('nFood').value = '';
@@ -6273,7 +6304,7 @@ function saveEditNote(key, idx) {
   const notes = getStorage('notes_' + key);
   if (!notes[idx]) { closeModal(); return; }
   notes[idx] = Object.assign({}, notes[idx], { drug, food, memo });  /* 記録した時刻はそのまま */
-  setStorage('notes_' + key, notes);
+  if (!setStorage('notes_' + key, notes)) { saveFailedToast(); return; }
   closeModal();
   renderNotes();
   toast('記録を更新しました');
@@ -6288,7 +6319,7 @@ function confirmDeleteNote(key, idx) {
 function deleteNote(key, idx) {
   const notes = getStorage('notes_' + key);
   notes.splice(idx, 1);
-  setStorage('notes_' + key, notes);
+  if (!setStorage('notes_' + key, notes)) { renderNotes(); saveFailedToast(); return; }
   renderNotes();
   toast('記録を削除しました');
 }
@@ -6341,7 +6372,7 @@ function askSaveNoteFromResult() {
   const key = getDateKey(0);
   const notes = getStorage('notes_' + key);
   notes.push({ drug: currentResult.drug, food: currentResult.food, memo: `判定結果: ${currentResult.title}`, time: nowTimeLabel() });
-  setStorage('notes_' + key, notes);
+  if (!setStorage('notes_' + key, notes)) { saveFailedToast(); return; }
   currentDateOffset = 0;
   go('note', { tab: true });
   toast('今日のお薬ノートに保存しました');
@@ -6389,7 +6420,8 @@ function askSaveNoteFromDetail() {
       /* 同じチップをもう一度押したら取り消す。押したものが入力欄に入る */
       inp.value = (inp.value.trim() === b.getAttribute('data-food')) ? '' : b.getAttribute('data-food');
       syncDetailNoteFoodChips();
-      inp.focus();
+      /* チップを押したときはキーボードを開かない（開いていたら閉じる） */
+      inp.blur();
     });
   });
   if (inp) {
@@ -6405,7 +6437,7 @@ function saveNoteFromDetail() {
   const key = getDateKey(0);
   const notes = getStorage('notes_' + key);
   notes.push({ drug: currentDetail.name, food, memo: '詳細表示より記録', time: nowTimeLabel() });
-  setStorage('notes_' + key, notes);
+  if (!setStorage('notes_' + key, notes)) { saveFailedToast(); return; }
   closeModal();
   currentDateOffset = 0;
   go('note', { tab: true });
@@ -6478,7 +6510,7 @@ function toggleAlarm(idx) {
   const alarms = getStorage('alarms');
   if (!alarms[idx]) return;
   alarms[idx].active = !alarms[idx].active;
-  setStorage('alarms', alarms);
+  if (!setStorage('alarms', alarms)) { renderAlarms(); saveFailedToast(); return; }
   renderAlarms();
 }
 
@@ -6491,12 +6523,12 @@ function confirmDeleteAlarm(idx) {
 function deleteAlarm(idx) {
   const alarms = getStorage('alarms');
   alarms.splice(idx, 1);
-  setStorage('alarms', alarms);
+  if (!setStorage('alarms', alarms)) { renderAlarms(); saveFailedToast(); return; }
   renderAlarms();
   toast('アラームを削除しました');
 }
 
-function manualAddAlarm() {
+function manualAddAlarm(prefillName) {
   showModal(`
     <h2 id="mTitle">アラームを追加</h2>
     <p class="m-text">設定したいお薬の名前と時間を指定してください。通知は、このタブを開いている間だけ動きます。</p>
@@ -6508,6 +6540,7 @@ function manualAddAlarm() {
       <button type="button" class="btn btn-primary" onclick="saveNewAlarm()">保存</button>
     </div>
   `, 'mTitle');
+  if (prefillName) document.getElementById('alName').value = prefillName;
 }
 
 function saveNewAlarm() {
@@ -6517,15 +6550,19 @@ function saveNewAlarm() {
 
   const alarms = getStorage('alarms');
   alarms.push({ name, time, active: true });
-  setStorage('alarms', alarms);
+  if (!setStorage('alarms', alarms)) { saveFailedToast(); return; }
   closeModal();
   renderAlarms();
   toast('アラームを追加しました');
 }
 
 function askSetAlarm() {
+  /* 詳細画面・結果画面から来たときは、見ているお薬の名前を最初から入れておく */
+  let name = '';
+  if (currentPage === 'detail' && currentDetail) name = currentDetail.name;
+  else if (currentPage === 'result' && currentResult) name = currentResult.drug;
   go('alarm', { tab: true });
-  manualAddAlarm();
+  manualAddAlarm(name);
 }
 
 /* このタブを開いている間だけ動くタイマー（ブラウザを閉じている間・別アプリに切り替えている間は動かない） */
